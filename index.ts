@@ -1,13 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { AssistantMessage, AssistantMessageComponent, ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import type { AssistantMessageComponent, ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { installToolDisplay } from "./tool-display";
+import { clearStatus, showStatus } from "./status-widget";
 
-const STATUS_WIDGET_KEY = "output-clarity-status";
-const TOOL_MODE_ENTRY = "output-clarity-tool-mode";
 const FINAL_HEADING = /^\s*\*\*\[FINAL\] 结束总结\*\*/u;
 const FINAL_HIGHLIGHT_PATCH = Symbol.for("output-clarity.final-highlight");
-const TOOL_VISIBILITY_PATCH = Symbol.for("output-clarity.tool-visibility.patch");
-const TOOL_VISIBILITY_STATE = Symbol.for("output-clarity.tool-visibility.state");
 const OUTPUT_LABEL_MARKER = "Every user-visible progress update MUST begin";
 const OUTPUT_LABEL_RULES = `# Terminal Output Labels
 
@@ -18,35 +16,11 @@ const OUTPUT_LABEL_RULES = `# Terminal Output Labels
 - NEVER use \`[FINAL]\` for progress, tool activity, or an unfinished answer.`;
 const THEME_URL = new URL("./themes/output-clarity.json", import.meta.url);
 
-type HighlightablePrototype = AssistantMessageComponent["prototype"] & {
+type HighlightablePrototype = AssistantMessageComponent & {
 	[FINAL_HIGHLIGHT_PATCH]?: boolean;
 };
-type ToolDisplayMode = "collapsed" | "expanded" | "hidden";
-type StatusColor = "accent" | "success" | "warning" | "error" | "muted";
+type AssistantMessage = Parameters<AssistantMessageComponent["updateContent"]>[0];
 
-
-type ToolVisibilityState = { hidden: boolean };
-type RenderablePrototype = {
-	render(width: number): readonly string[];
-} & Record<symbol, unknown>;
-
-function installToolVisibility(pi: ExtensionAPI): ToolVisibilityState {
-	const globals = globalThis as unknown as Record<symbol, unknown>;
-	const existingState = globals[TOOL_VISIBILITY_STATE] as ToolVisibilityState | undefined;
-	const state = existingState ?? { hidden: false };
-	globals[TOOL_VISIBILITY_STATE] = state;
-
-	for (const Component of [pi.pi.ToolExecutionComponent, pi.pi.ReadToolGroupComponent]) {
-		const prototype = Component.prototype as RenderablePrototype;
-		if (prototype[TOOL_VISIBILITY_PATCH] === true) continue;
-		prototype[TOOL_VISIBILITY_PATCH] = true;
-		const originalRender = prototype.render;
-		prototype.render = function renderToolCard(width: number): readonly string[] {
-			return state.hidden ? [] : originalRender.call(this, width);
-		};
-	}
-	return state;
-}
 
 function installFinalHighlight(pi: ExtensionAPI): void {
 	const { AssistantMessageComponent } = pi.pi;
@@ -105,56 +79,16 @@ function elapsed(startedAt: number): string {
 	return seconds < 10 ? `${seconds.toFixed(1)}s` : `${Math.round(seconds)}s`;
 }
 
-function show(ctx: ExtensionContext, label: string, message: string, color: StatusColor): void {
-	if (!ctx.hasUI) return;
-	ctx.ui.setWidget(
-		STATUS_WIDGET_KEY,
-		[`${ctx.ui.theme.fg(color, `[${label}]`)} ${message}`],
-		{ placement: "aboveEditor" },
-	);
-}
 
-function showReady(ctx: ExtensionContext, toolDisplayMode: ToolDisplayMode): void {
-	show(
+function showReady(ctx: ExtensionContext): void {
+	showStatus(
 		ctx,
 		"READY",
-		`[MODEL] 大模型输出 | [PROCESS] 执行过程 | [FINAL] 结束总结 | 工具:${toolDisplayMode === "hidden" ? "隐藏" : toolDisplayMode === "collapsed" ? "折叠" : "展开"}`,
+		"[MODEL] 大模型输出 | [PROCESS] 执行过程 | [FINAL] 结束总结",
 		"muted",
 	);
 }
 
-function restoreToolDisplayMode(ctx: ExtensionContext, visibility: ToolVisibilityState): ToolDisplayMode {
-	const saved = ctx.sessionManager
-		.getBranch()
-		.filter(entry => entry.type === "custom" && entry.customType === TOOL_MODE_ENTRY)
-		.findLast(() => true);
-	const mode = saved?.type === "custom" && saved.data && typeof saved.data === "object" && "mode" in saved.data
-		? saved.data.mode
-		: undefined;
-	const restored: ToolDisplayMode = mode === "expanded" || mode === "hidden" ? mode : "collapsed";
-	if (ctx.hasUI) {
-		visibility.hidden = restored === "hidden";
-		ctx.ui.setToolsExpanded(restored === "expanded");
-	}
-	return restored;
-}
-
-function setToolDisplayMode(
-	pi: ExtensionAPI,
-	ctx: ExtensionContext,
-	visibility: ToolVisibilityState,
-	mode: ToolDisplayMode,
-): void {
-	visibility.hidden = mode === "hidden";
-	if (ctx.hasUI) ctx.ui.setToolsExpanded(mode === "expanded");
-	pi.appendEntry(TOOL_MODE_ENTRY, { mode });
-	const message = mode === "hidden"
-		? "工具卡片已隐藏；使用 /tools-view collapsed 或 expanded 恢复"
-		: mode === "expanded"
-			? "工具详情已展开，按 Ctrl+O 可随时折叠"
-			: "工具详情已折叠，按 Ctrl+O 可临时展开";
-	show(ctx, "TOOLS", message, "success");
-}
 
 async function installTheme(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	const themeDir = join(pi.pi.getAgentDir(), "themes");
@@ -174,41 +108,16 @@ async function installTheme(pi: ExtensionAPI, ctx: ExtensionContext): Promise<vo
 export default function outputClarity(pi: ExtensionAPI): void {
 	let startedAt = 0;
 	let toolCalls = 0;
-	let toolDisplayMode: ToolDisplayMode = "collapsed";
 
 	pi.setLabel("Output Clarity");
 	installFinalHighlight(pi);
-	const toolVisibility = installToolVisibility(pi);
+	installToolDisplay(pi);
 
 	pi.on("before_agent_start", event => {
 		if (event.systemPrompt.some(block => block.includes(OUTPUT_LABEL_MARKER))) return;
 		return { systemPrompt: [...event.systemPrompt, OUTPUT_LABEL_RULES] };
 	});
 
-	pi.registerCommand("tools-view", {
-		description: "隐藏、折叠或展开工具执行卡片",
-		getArgumentCompletions: prefix => ["hidden", "collapsed", "expanded"]
-			.filter(value => value.startsWith(prefix))
-			.map(value => ({ value, label: value })),
-		handler: async (args, ctx) => {
-			const requested = args.trim();
-			if (requested === "hidden" || requested === "collapsed" || requested === "expanded") {
-				toolDisplayMode = requested;
-				setToolDisplayMode(pi, ctx, toolVisibility, requested);
-				return;
-			}
-			if (!ctx.hasUI) return;
-			const selected = await ctx.ui.select("工具执行卡片", [
-				{ label: "hidden", description: "隐藏 - 不显示工具参数和输出卡片，工具仍正常执行。" },
-				{ label: "collapsed", description: "折叠 - 只显示摘要，需要时按 Ctrl+O 展开全部工具。" },
-				{ label: "expanded", description: "展开 - 显示完整工具参数和输出。" },
-			]);
-			if (selected === "hidden" || selected === "collapsed" || selected === "expanded") {
-				toolDisplayMode = selected;
-				setToolDisplayMode(pi, ctx, toolVisibility, selected);
-			}
-		},
-	});
 
 	pi.registerCommand("output-clarity-theme", {
 		description: "安装并启用可选的 output-clarity 高对比主题",
@@ -224,27 +133,25 @@ export default function outputClarity(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => {
 		startedAt = 0;
 		toolCalls = 0;
-		toolDisplayMode = restoreToolDisplayMode(ctx, toolVisibility);
-		showReady(ctx, toolDisplayMode);
+		showReady(ctx);
 	});
 
 	pi.on("session_switch", (_event, ctx) => {
 		startedAt = 0;
 		toolCalls = 0;
-		toolDisplayMode = restoreToolDisplayMode(ctx, toolVisibility);
-		showReady(ctx, toolDisplayMode);
+		showReady(ctx);
 	});
 
 	pi.on("agent_start", (_event, ctx) => {
 		startedAt = Date.now();
 		toolCalls = 0;
 		if (ctx.hasUI) ctx.ui.setWorkingMessage("[PROCESS] 大模型正在处理");
-		show(ctx, "PROCESS", "大模型正在处理，工具调用会显示为独立卡片", "accent");
+		showStatus(ctx, "PROCESS", "大模型正在处理，工具调用会显示为独立卡片", "accent");
 	});
 
 	pi.on("message_start", (event, ctx) => {
 		if (event.message.role !== "assistant") return;
-		show(ctx, "MODEL", "以下流式文字来自大模型，等待 [DONE] 后再视为结束", "accent");
+		showStatus(ctx, "MODEL", "以下流式文字来自大模型，等待 [DONE] 后再视为结束", "accent");
 	});
 
 	pi.on("tool_execution_start", (event, ctx) => {
@@ -252,17 +159,17 @@ export default function outputClarity(pi: ExtensionAPI): void {
 		const intent = compact(event.intent);
 		const detail = intent ? `${event.toolName} | ${intent}` : event.toolName;
 		if (ctx.hasUI) ctx.ui.setWorkingMessage(`[PROCESS] ${event.toolName}`);
-		show(ctx, "PROCESS", `正在执行 ${detail}`, "warning");
+		showStatus(ctx, "PROCESS", `正在执行 ${detail}`, "warning");
 	});
 
 	pi.on("tool_execution_end", (event, ctx) => {
 		if (ctx.hasUI) ctx.ui.setWorkingMessage("[PROCESS] 大模型继续处理");
-		show(ctx, "PROCESS", `${event.toolName} 已完成，大模型继续处理`, "accent");
+		showStatus(ctx, "PROCESS", `${event.toolName} 已完成，大模型继续处理`, "accent");
 	});
 
 	pi.on("agent_end", (event, ctx) => {
 		if (event.willContinue) {
-			show(ctx, "PROCESS", "正在自动继续，当前内容还不是最终总结", "warning");
+			showStatus(ctx, "PROCESS", "正在自动继续，当前内容还不是最终总结", "warning");
 			return;
 		}
 
@@ -271,19 +178,19 @@ export default function outputClarity(pi: ExtensionAPI): void {
 		const stopReason = last?.role === "assistant" ? last.stopReason : undefined;
 		const stats = [elapsed(startedAt), `${toolCalls} 次工具调用`].filter(Boolean).join(" | ");
 		if (stopReason === "error") {
-			show(ctx, "ERROR", `本轮异常结束 | ${stats}`, "error");
+			showStatus(ctx, "ERROR", `本轮异常结束 | ${stats}`, "error");
 			return;
 		}
 		if (stopReason === "aborted") {
-			show(ctx, "STOP", `本轮已停止 | ${stats}`, "warning");
+			showStatus(ctx, "STOP", `本轮已停止 | ${stats}`, "warning");
 			return;
 		}
-		show(ctx, "DONE", `本轮完成 | ${stats} | [FINAL] 原始回复已高亮`, "success");
+		showStatus(ctx, "DONE", `本轮完成 | ${stats} | [FINAL] 原始回复已高亮`, "success");
 	});
 
 	pi.on("session_shutdown", (_event, ctx) => {
 		if (!ctx.hasUI) return;
 		ctx.ui.setWorkingMessage();
-		ctx.ui.setWidget(STATUS_WIDGET_KEY, undefined);
+		clearStatus(ctx);
 	});
 }
