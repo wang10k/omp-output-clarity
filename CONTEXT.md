@@ -12,3 +12,22 @@ _Avoid_: Tool visibility, current tool view
 **Temporary tool view**:
 A non-persistent expansion or collapse that lasts only in the current branch visit and does not change the Tool display mode.
 _Avoid_: Tool display mode, saved view
+
+**Status lifecycle**:
+The visible terminal phase derived from session, model, and tool events for the active turn.
+It resets on session navigation and settles only after terminal agent completion.
+_Avoid_: Status widget, event status
+
+**Response label**:
+The single standalone `[MODEL]` or `[FINAL]` heading that classifies one model response as progress or completion.
+_Avoid_: Status label, message prefix
+
+**Final highlight**:
+The terminal frame applied to a finalized assistant message containing a standalone `[FINAL]` Response label outside code.
+_Avoid_: Final status, summary copy
+
+**Theme installation**:
+Atomic replacement of the optional theme file in the active OMP profile after staged OMP validation when UI services are available.
+The ownership record is persisted separately; persistence failure triggers rollback of the theme file.
+Installation adopts identical content, upgrades only content matching the ownership record, and refuses user-modified or unrelated same-name themes.
+_Avoid_: Theme activation, plugin installation

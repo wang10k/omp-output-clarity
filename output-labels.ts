@@ -1,0 +1,132 @@
+import type { AssistantMessageComponent, ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+
+const FINAL_HEADING_LINE = /^ {0,3}\*\*\[FINAL\] 结束总结\*\*[ \t\r]*$/;
+const FINAL_HIGHLIGHT_PATCH = Symbol.for("output-clarity.final-highlight");
+const OUTPUT_LABEL_RULES_MARKER = "OUTPUT_CLARITY_TERMINAL_LABELS_V1";
+const OUTPUT_LABEL_RULES = `${OUTPUT_LABEL_RULES_MARKER}
+# Terminal Output Labels
+
+- Every user-visible response MUST begin with exactly one label on its own line.
+- Use \`**[MODEL] 进展**\` for progress updates while work remains.
+- Use \`**[FINAL] 结束总结**\` only for the final response after all work and verification are complete.
+- NEVER include both labels in the same response.
+- Keep the final response concise and separate results, verification, and unresolved risks when those sections apply.
+- The terminal highlights the original completed final response in place; do not repeat the same summary elsewhere.`;
+
+const CODE_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+type AssistantMessage = Parameters<AssistantMessageComponent["updateContent"]>[0];
+type HighlightTheme = ExtensionAPI["pi"]["theme"];
+type FinalHighlightState = {
+	finalMessages: WeakSet<object>;
+	latestMessages: WeakMap<object, AssistantMessage>;
+	getTheme: () => HighlightTheme;
+};
+type FinalHighlightPatch = {
+	version: 2;
+	state: FinalHighlightState;
+};
+type HighlightablePrototype = AssistantMessageComponent & {
+	[FINAL_HIGHLIGHT_PATCH]?: true | FinalHighlightPatch;
+};
+
+function containsFinalHeading(text: string): boolean {
+	let fence: string | undefined;
+	for (const line of text.split("\n")) {
+		const fenceMatch = CODE_FENCE_LINE.exec(line);
+		if (fence !== undefined) {
+			if (
+				fenceMatch &&
+				fenceMatch[1]![0] === fence[0] &&
+				fenceMatch[1]!.length >= fence.length &&
+				fenceMatch[2]!.trim() === ""
+			) {
+				fence = undefined;
+			}
+			continue;
+		}
+		if (fenceMatch) {
+			const marker = fenceMatch[1]!;
+			const info = fenceMatch[2]!;
+			if (!(marker[0] === "`" && info.includes("`"))) fence = marker;
+			continue;
+		}
+		if (FINAL_HEADING_LINE.test(line)) return true;
+	}
+	return false;
+}
+
+function isFinalMessage(message: AssistantMessage | undefined): boolean {
+	if (!message) return false;
+	return message.content.some(content => content.type === "text" && containsFinalHeading(content.text));
+}
+
+function installFinalHighlight(pi: ExtensionAPI): void {
+	const { AssistantMessageComponent } = pi.pi;
+	const prototype = AssistantMessageComponent.prototype as HighlightablePrototype;
+	const installed = prototype[FINAL_HIGHLIGHT_PATCH];
+	if (installed && installed !== true && installed.version === 2) {
+		installed.state.getTheme = () => pi.pi.theme;
+		return;
+	}
+	// A pre-v2 patch cannot be safely unwrapped in place. Restarting OMP, as required after upgrades, installs v2 cleanly.
+	if (installed === true) return;
+
+	const state: FinalHighlightState = {
+		finalMessages: new WeakSet(),
+		latestMessages: new WeakMap(),
+		getTheme: () => pi.pi.theme,
+	};
+	prototype[FINAL_HIGHLIGHT_PATCH] = { version: 2, state };
+	const originalUpdateContent = prototype.updateContent;
+	const originalMarkFinalized = prototype.markTranscriptBlockFinalized;
+	const originalRender = prototype.render;
+
+	prototype.updateContent = function updateHighlightedContent(message, options): void {
+		originalUpdateContent.call(this, message, options);
+		state.latestMessages.set(this, message);
+		if (this.isTranscriptBlockFinalized() && isFinalMessage(message)) state.finalMessages.add(this);
+		else state.finalMessages.delete(this);
+	};
+	prototype.markTranscriptBlockFinalized = function markHighlightedFinal(): void {
+		originalMarkFinalized.call(this);
+		if (isFinalMessage(state.latestMessages.get(this))) state.finalMessages.add(this);
+		else state.finalMessages.delete(this);
+	};
+	prototype.render = function renderHighlightedFinal(width: number): readonly string[] {
+		if (!state.finalMessages.has(this) || width < 4) return originalRender.call(this, width);
+		const innerWidth = width - 2;
+		const lines = originalRender.call(this, innerWidth);
+		const theme = state.getTheme();
+		const border = theme.boxRound;
+		const top = theme.fg("success", `${border.topLeft}${border.horizontal.repeat(innerWidth)}${border.topRight}`);
+		const bottom = theme.fg(
+			"success",
+			`${border.bottomLeft}${border.horizontal.repeat(innerWidth)}${border.bottomRight}`,
+		);
+		const body = lines.map(line => {
+			const clipped = Bun.wrapAnsi(line, innerWidth, { hard: true, wordWrap: false }).split("\n", 1)[0] ?? "";
+			const filled = theme.bg(
+				"customMessageBg",
+				clipped + " ".repeat(Math.max(0, innerWidth - Bun.stringWidth(clipped, { countAnsiEscapeCodes: false }))),
+			);
+			return `${theme.fg("success", border.vertical)}${filled}${theme.fg("success", border.vertical)}`;
+		});
+		return [top, ...body, bottom];
+	};
+}
+
+function hasRulesMarker(block: string): boolean {
+	for (const line of block.split("\n")) {
+		if (line.trim() === OUTPUT_LABEL_RULES_MARKER) return true;
+	}
+	return false;
+}
+
+export function installOutputLabels(pi: ExtensionAPI): void {
+	installFinalHighlight(pi);
+	pi.on("before_agent_start", event => {
+		if (event.systemPrompt.some(hasRulesMarker)) return;
+		return { systemPrompt: [...event.systemPrompt, OUTPUT_LABEL_RULES] };
+	});
+}

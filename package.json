@@ -12,6 +12,9 @@
     "index.ts",
     "tool-display.ts",
     "status-widget.ts",
+    "status-lifecycle.ts",
+    "output-labels.ts",
+    "theme-install.ts",
     "themes/output-clarity.json",
     "README.md",
     "LICENSE"

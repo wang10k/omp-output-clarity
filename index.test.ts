@@ -5,63 +5,105 @@ type TestMessage = {
 	content: Array<{ type: "text"; text: string }>;
 };
 
+type EventHandler = (event: unknown, ctx: unknown) => unknown;
+
+type Command = {
+	handler(args: string, ctx: unknown): Promise<void>;
+};
+
 class AssistantMessageComponent {
+	#finalized = false;
+
 	updateContent(_message: TestMessage, _options?: { transient?: boolean }): void {}
 
-	markTranscriptBlockFinalized(): void {}
+	isTranscriptBlockFinalized(): boolean {
+		return this.#finalized;
+	}
+
+	markTranscriptBlockFinalized(): void {
+		this.#finalized = true;
+	}
 
 	render(width: number): readonly string[] {
 		return [`content:${width}`];
 	}
 }
 
-class ToolComponent {
+class ToolExecutionComponent {
 	render(width: number): readonly string[] {
 		return [`tool:${width}`];
 	}
 }
 
-function installPlugin(): void {
-	const theme = {
-		boxRound: {
-			topLeft: "╭",
-			topRight: "╮",
-			bottomLeft: "╰",
-			bottomRight: "╯",
-			horizontal: "─",
-			vertical: "│",
-		},
-		fg: (_color: string, text: string) => text,
-		bg: (_color: string, text: string) => text,
-	};
+class ReadToolGroupComponent {
+	render(width: number): readonly string[] {
+		return [`group:${width}`];
+	}
+}
+
+test("the entrypoint installs every output-clarity capability", () => {
+	const labels: string[] = [];
+	const commands = new Map<string, Command>();
+	const events = new Map<string, EventHandler[]>();
 	const pi = {
 		pi: {
 			AssistantMessageComponent,
-			ToolExecutionComponent: ToolComponent,
-			ReadToolGroupComponent: ToolComponent,
-			theme,
+			ToolExecutionComponent,
+			ReadToolGroupComponent,
+			getAgentDir: () => "/unused",
+			theme: {
+				boxRound: {
+					topLeft: "+",
+					topRight: "+",
+					bottomLeft: "+",
+					bottomRight: "+",
+					horizontal: "-",
+					vertical: "|",
+				},
+				fg: (_color: string, text: string) => text,
+				bg: (_color: string, text: string) => text,
+			},
 		},
-		setLabel: () => {},
-		registerCommand: () => {},
+		setLabel: (label: string) => labels.push(label),
+		registerCommand: (name: string, command: Command) => commands.set(name, command),
 		appendEntry: () => {},
-		on: () => {},
+		on: (event: string, handler: EventHandler) => {
+			const handlers = events.get(event) ?? [];
+			handlers.push(handler);
+			events.set(event, handlers);
+		},
 	};
+
 	outputClarity(pi as never);
-}
 
-test("a completed response with progress before the final heading is highlighted", () => {
-	installPlugin();
+	expect(labels).toEqual(["Output Clarity"]);
+	expect([...commands.keys()].sort()).toEqual(["output-clarity-theme", "tools-view"]);
+	expect(events.get("before_agent_start")).toHaveLength(1);
+	expect(events.get("session_start")).toHaveLength(2);
+	expect(events.get("session_switch")).toHaveLength(2);
+	for (const event of [
+		"input",
+		"session_branch",
+		"session_tree",
+		"agent_start",
+		"message_start",
+		"message_end",
+		"tool_execution_start",
+		"tool_execution_end",
+		"auto_retry_start",
+		"auto_retry_end",
+		"auto_compaction_start",
+		"auto_compaction_end",
+		"agent_end",
+		"session_shutdown",
+	]) {
+		expect(events.get(event)).toHaveLength(1);
+	}
+
 	const component = new AssistantMessageComponent();
-	component.updateContent({
-		content: [{
-			type: "text",
-			text: "**[MODEL] 进展**\n\n处理中。\n\n**[FINAL] 结束总结**\n\n已完成。",
-		}],
-	});
+	component.updateContent({ content: [{ type: "text", text: "**[FINAL] 结束总结**" }] });
 	component.markTranscriptBlockFinalized();
-
 	const rendered = component.render(20);
-
-	expect(rendered[0]).toBe(`╭${"─".repeat(18)}╮`);
-	expect(rendered.at(-1)).toBe(`╰${"─".repeat(18)}╯`);
+	expect(rendered[0]).toBe(`+${"-".repeat(18)}+`);
+	expect(rendered.at(-1)).toBe(`+${"-".repeat(18)}+`);
 });

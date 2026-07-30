@@ -22,9 +22,9 @@ The plugin works with the active OMP theme and does not overwrite global setting
 
 ## What it changes
 
-- Injects stable `[MODEL]` and `[FINAL]` response labels into each model turn.
-- Shows `[READY]`, `[PROCESS]`, `[MODEL]`, `[TOOLS]`, `[DONE]`, `[STOP]`, and `[ERROR]` states above the editor.
-- Highlights the model's original final response in place instead of creating a duplicate summary.
+- Instructs the model to begin each response with exactly one `[MODEL]` or `[FINAL]` response label.
+- Tracks `[READY]`, `[PROCESS]`, `[MODEL]`, `[TOOLS]`, `[DONE]`, `[STOP]`, and `[ERROR]` across session, model, retry, compaction, and concurrent-tool events.
+- Highlights finalized responses with a standalone `[FINAL]` label outside code, including restored history and runtime theme changes.
 - Collapses tool cards by default and supports fully hiding them without affecting execution or session data.
 - Persists one hidden, collapsed, or expanded mode per session branch; Ctrl+O changes the current view temporarily without changing that mode.
 
@@ -42,7 +42,10 @@ Tool execution, model context, errors, and session data are unchanged.
 Use `/tools-view collapsed` or `/tools-view expanded` to show all current and historical cards again.
 Explicit commands accept only `hidden`, `collapsed`, or `expanded`; invalid values fail without changing the saved mode.
 
-`/output-clarity-theme` installs and activates the optional high-contrast theme for the current run.
+`/output-clarity-theme` checks the bundled JSON and atomically replaces the optional high-contrast theme file.
+In interactive runs, OMP also validates the staged theme before publication and activates it for the current run; headless runs install it without activation.
+Repeated runs are idempotent, and identical existing content is adopted as plugin-managed.
+Plugin-managed versions are upgraded, while unrelated or user-modified same-name themes are never overwritten.
 To keep it as the dark-terminal theme, run:
 
 ```sh
@@ -55,5 +58,5 @@ omp config set theme.dark output-clarity
 omp plugin uninstall omp-output-clarity
 ```
 
-The optional theme is intentionally left in the active OMP profile so uninstalling the plugin never deletes user files.
-Remove `<agent-dir>/themes/output-clarity.json` manually if it is no longer needed, and select another theme first if it is active.
+The optional theme and its ownership record are intentionally left in the active OMP profile so uninstalling the plugin never deletes user files.
+Remove `<agent-dir>/themes/output-clarity.json` and `<agent-dir>/themes/.output-clarity.owner` manually if they are no longer needed, and select another theme first if it is active.
