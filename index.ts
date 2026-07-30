@@ -4,7 +4,7 @@ import type { AssistantMessageComponent, ExtensionAPI, ExtensionContext } from "
 import { installToolDisplay } from "./tool-display";
 import { clearStatus, showStatus } from "./status-widget";
 
-const FINAL_HEADING = /^\s*\*\*\[FINAL\] 结束总结\*\*/u;
+const FINAL_HEADING = /^\s*\*\*\[FINAL\] 结束总结\*\*/mu;
 const FINAL_HIGHLIGHT_PATCH = Symbol.for("output-clarity.final-highlight");
 const OUTPUT_LABEL_MARKER = "Every user-visible progress update MUST begin";
 const OUTPUT_LABEL_RULES = `# Terminal Output Labels
