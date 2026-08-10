@@ -18,15 +18,16 @@ omp plugin link /path/to/omp-output-clarity
 
 Restart OMP after installing or upgrading the plugin.
 
-The plugin works with the active OMP theme and does not overwrite global settings.
+The plugin works with the active OMP theme and changes global status-line settings only when you explicitly save `/status-line`.
 
 ## What it changes
 
 - Instructs the model to begin each response with exactly one `[MODEL]` or `[FINAL]` response label.
 - Tracks `[READY]`, `[PROCESS]`, `[MODEL]`, `[TOOLS]`, `[DONE]`, `[STOP]`, and `[ERROR]` across session, model, retry, compaction, and concurrent-tool events.
-- Highlights finalized responses with a standalone `[FINAL]` label outside code, including restored history and runtime theme changes.
+- Highlights finalized responses containing a standalone `[FINAL]` label with a themed deep background and surrounding spacing.
 - Collapses tool cards by default and supports fully hiding them without affecting execution or session data.
 - Persists one hidden, collapsed, or expanded mode per session branch; Ctrl+O changes the current view temporarily without changing that mode.
+- Configures which native OMP status-line segments are visible and applies changes immediately.
 
 ## Commands
 
@@ -34,6 +35,7 @@ The plugin works with the active OMP theme and does not overwrite global setting
 /tools-view hidden
 /tools-view collapsed
 /tools-view expanded
+/status-line
 /output-clarity-theme
 ```
 
@@ -41,6 +43,10 @@ The plugin works with the active OMP theme and does not overwrite global setting
 Tool execution, model context, errors, and session data are unchanged.
 Use `/tools-view collapsed` or `/tools-view expanded` to show all current and historical cards again.
 Explicit commands accept only `hidden`, `collapsed`, or `expanded`; invalid values fail without changing the saved mode.
+
+`/status-line` opens a searchable checkbox selector for every native OMP status-line segment.
+Use Enter or Space to toggle a segment without moving the cursor, then select `保存并关闭` to persist the selection as OMP's native `custom` status-line preset and update the current terminal immediately.
+Esc cancels without changing the saved configuration.
 
 `/output-clarity-theme` checks the bundled JSON and atomically replaces the optional high-contrast theme file.
 In interactive runs, OMP also validates the staged theme before publication and activates it for the current run; headless runs install it without activation.

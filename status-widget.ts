@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import { Container, Spacer, Text, type ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 
 const STATUS_WIDGET_KEY = "output-clarity-status";
 
@@ -11,9 +11,17 @@ export function showStatus(
 	color: StatusColor,
 ): void {
 	if (!ctx.hasUI) return;
+	const line = `${ctx.ui.theme.fg(color, `[${label}]`)} ${message}`;
+	// RPC accepts only string arrays; the interactive TUI replaces this with the spaced component below.
+	ctx.ui.setWidget(STATUS_WIDGET_KEY, [line], { placement: "aboveEditor" });
 	ctx.ui.setWidget(
 		STATUS_WIDGET_KEY,
-		[`${ctx.ui.theme.fg(color, `[${label}]`)} ${message}`],
+		() => {
+			const content = new Container();
+			content.addChild(new Text(line, 1, 0));
+			content.addChild(new Spacer(1));
+			return content;
+		},
 		{ placement: "aboveEditor" },
 	);
 }

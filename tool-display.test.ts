@@ -7,6 +7,9 @@ type CommandOptions = {
 
 type SessionHandler = (event: unknown, ctx: TestContext) => unknown;
 
+type WidgetFactory = () => { render(width: number): readonly string[] };
+type WidgetContent = string[] | WidgetFactory | undefined;
+
 type BranchEntry = {
 	type: "custom";
 	customType: string;
@@ -19,7 +22,7 @@ type TestContext = {
 	ui: {
 		select(title: string, options: Array<{ label: string; description: string }>): Promise<string | undefined>;
 		setToolsExpanded(expanded: boolean): void;
-		setWidget(key: string, lines: string[] | undefined, options?: { placement: string }): void;
+		setWidget(key: string, lines: WidgetContent, options?: { placement: string }): void;
 		theme: { fg(color: string, text: string): string };
 	};
 };
@@ -47,7 +50,7 @@ function createHarness(options: {
 } = {}) {
 	const entries: BranchEntry[] = [...(options.initialEntries ?? [])];
 	const expanded: boolean[] = [];
-	const widgets: Array<{ key: string; lines: string[] | undefined }> = [];
+	const widgets: Array<{ key: string; lines: WidgetContent }> = [];
 	let selectCalls = 0;
 	let command: CommandOptions | undefined;
 	const events = new Map<string, SessionHandler>();
@@ -80,12 +83,19 @@ function createHarness(options: {
 		on: (event: string, handler: SessionHandler) => events.set(event, handler),
 	};
 
+
+	const widgetRows = (): readonly string[] => {
+		const content = widgets.at(-1)?.lines;
+		const rows = typeof content === "function" ? content().render(120) : (content ?? []);
+		return rows.map(row => row.trim());
+	};
 	installToolDisplay(pi as never);
 
 	return {
 		entries,
 		expanded,
 		widgets,
+		widgetRows,
 		get selectCalls() { return selectCalls; },
 		renderTool: (width = 80) => new ToolExecutionComponent().render(width),
 		simulateTemporaryToolView: (expandedView: boolean) => ctx.ui.setToolsExpanded(expandedView),
@@ -127,10 +137,11 @@ test("/tools-view persists a new mode before projecting it", async () => {
 		{ type: "custom", customType: "output-clarity-tool-mode", data: { mode: "expanded" } },
 	]);
 	expect(harness.expanded).toEqual([true]);
-	expect(harness.widgets.at(-1)).toEqual({
-		key: "output-clarity-status",
-		lines: ["[TOOLS] 工具详情已展开，按 Ctrl+O 可随时折叠"],
-	});
+	expect(harness.widgets.at(-1)?.key).toBe("output-clarity-status");
+	expect(harness.widgetRows()).toEqual([
+		"[TOOLS] 工具详情已展开，按 Ctrl+O 可随时折叠",
+		"",
+	]);
 });
 
 test("/tools-view reapplies the active mode without another branch entry", async () => {
@@ -140,10 +151,11 @@ test("/tools-view reapplies the active mode without another branch entry", async
 
 	expect(harness.entries).toEqual([]);
 	expect(harness.expanded).toEqual([false]);
-	expect(harness.widgets.at(-1)).toEqual({
-		key: "output-clarity-status",
-		lines: ["[TOOLS] 工具详情已折叠，按 Ctrl+O 可临时展开"],
-	});
+	expect(harness.widgets.at(-1)?.key).toBe("output-clarity-status");
+	expect(harness.widgetRows()).toEqual([
+		"[TOOLS] 工具详情已折叠，按 Ctrl+O 可临时展开",
+		"",
+	]);
 });
 
 test("/tools-view requires an explicit mode when UI selection is unavailable", async () => {

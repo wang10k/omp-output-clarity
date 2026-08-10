@@ -10,19 +10,15 @@ type BeforeAgentStartEvent = {
 };
 
 type BeforeAgentStartHandler = (event: BeforeAgentStartEvent) => { systemPrompt: string[] } | undefined;
-
 type TestTheme = {
-	boxRound: {
-		topLeft: string;
-		topRight: string;
-		bottomLeft: string;
-		bottomRight: string;
-		horizontal: string;
-		vertical: string;
-	};
-	fg(color: string, text: string): string;
-	bg(color: string, text: string): string;
+	bg(color: "customMessageBg", text: string): string;
 };
+
+function theme(marker = "bg"): TestTheme {
+	return {
+		bg: (color, text) => `<${marker}:${color}>${text}</${marker}:${color}>`,
+	};
+}
 
 class AssistantMessageComponent {
 	#finalized = false;
@@ -49,22 +45,7 @@ class AssistantMessageComponent {
 	}
 }
 
-function theme(corner: string): TestTheme {
-	return {
-		boxRound: {
-			topLeft: corner,
-			topRight: corner,
-			bottomLeft: corner,
-			bottomRight: corner,
-			horizontal: "-",
-			vertical: "|",
-		},
-		fg: (_color, text) => text,
-		bg: (_color, text) => text,
-	};
-}
-
-function createHarness(activeTheme = theme("+")) {
+function createHarness(activeTheme = theme()) {
 	let beforeAgentStart: BeforeAgentStartHandler | undefined;
 	const moduleAccess = { AssistantMessageComponent, theme: activeTheme };
 	const pi = {
@@ -90,16 +71,20 @@ function renderMessage(text: string, options: { transient?: boolean; finalize?: 
 	return component.render(20);
 }
 
-function expectHighlighted(rows: readonly string[], corner = "+"): void {
-	expect(rows[0]).toBe(`${corner}${"-".repeat(18)}${corner}`);
-	expect(rows.at(-1)).toBe(`${corner}${"-".repeat(18)}${corner}`);
+function expectHighlighted(rows: readonly string[], marker = "bg"): void {
+	const wrap = (text: string) => `<${marker}:customMessageBg>${text}</${marker}:customMessageBg>`;
+	expect(rows).toEqual([
+		wrap(" ".repeat(20)),
+		wrap(` content:18${" ".repeat(9)}`),
+		wrap(" ".repeat(20)),
+	]);
 }
 
 function expectPlain(rows: readonly string[]): void {
 	expect(rows).toEqual(["content:20"]);
 }
 
-test("a final heading after progress content highlights only after finalization", () => {
+test("a final heading after progress content adds a deep background only after finalization", () => {
 	createHarness();
 	const text = "**[MODEL] 进展**\n\n处理中。\n\n**[FINAL] 结束总结**\n\n已完成。";
 	const component = new AssistantMessageComponent();
@@ -111,7 +96,7 @@ test("a final heading after progress content highlights only after finalization"
 	expectHighlighted(component.render(20));
 });
 
-test("historical finalized messages are highlighted during construction", () => {
+test("historical finalized messages receive the deep background during construction", () => {
 	createHarness();
 	const component = new AssistantMessageComponent({
 		content: [{ type: "text", text: "**[FINAL] 结束总结**\n\n历史回复。" }],
@@ -130,7 +115,7 @@ test("final-looking text inside code fences or other lines is not a label", () =
 	expectPlain(renderMessage("    **[FINAL] 结束总结**", { finalize: true }));
 });
 
-test("a later non-final update removes a pending or historical highlight", () => {
+test("a later non-final update removes pending or historical highlighting", () => {
 	createHarness();
 	const component = new AssistantMessageComponent({
 		content: [{ type: "text", text: "**[FINAL] 结束总结**" }],
@@ -142,22 +127,14 @@ test("a later non-final update removes a pending or historical highlight", () =>
 	expectPlain(component.render(20));
 });
 
-test("reinstalling the module transfers rendering to the latest theme", () => {
-	createHarness(theme("A"));
-	createHarness(theme("B"));
+test("reinstalling the module uses the latest theme without duplicating highlighting", () => {
+	const harness = createHarness(theme("old"));
+	harness.setTheme(theme("new"));
+	createHarness(theme("new"));
 
 	const rows = renderMessage("**[FINAL] 结束总结**", { finalize: true });
 
-	expectHighlighted(rows, "B");
-});
-
-test("runtime theme changes affect existing highlight adapters", () => {
-	const harness = createHarness(theme("A"));
-	harness.setTheme(theme("B"));
-
-	const rows = renderMessage("**[FINAL] 结束总结**", { finalize: true });
-
-	expectHighlighted(rows, "B");
+	expectHighlighted(rows, "new");
 });
 
 test("label rules use an exact marker and are injected once", () => {

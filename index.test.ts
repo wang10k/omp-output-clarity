@@ -40,6 +40,15 @@ class ReadToolGroupComponent {
 		return [`group:${width}`];
 	}
 }
+class StatusLineComponent {
+	updateSettings(_settings: unknown): void {}
+
+	getTopBorder(_width: number): { content: string; width: number } {
+		return { content: "", width: 0 };
+	}
+
+	dispose(): void {}
+}
 
 test("the entrypoint installs every output-clarity capability", () => {
 	const labels: string[] = [];
@@ -50,6 +59,7 @@ test("the entrypoint installs every output-clarity capability", () => {
 			AssistantMessageComponent,
 			ToolExecutionComponent,
 			ReadToolGroupComponent,
+			StatusLineComponent,
 			getAgentDir: () => "/unused",
 			theme: {
 				boxRound: {
@@ -61,7 +71,7 @@ test("the entrypoint installs every output-clarity capability", () => {
 					vertical: "|",
 				},
 				fg: (_color: string, text: string) => text,
-				bg: (_color: string, text: string) => text,
+				bg: (color: string, text: string) => `<${color}>${text}</${color}>`,
 			},
 		},
 		setLabel: (label: string) => labels.push(label),
@@ -77,10 +87,11 @@ test("the entrypoint installs every output-clarity capability", () => {
 	outputClarity(pi as never);
 
 	expect(labels).toEqual(["Output Clarity"]);
-	expect([...commands.keys()].sort()).toEqual(["output-clarity-theme", "tools-view"]);
+	expect([...commands.keys()].sort()).toEqual(["output-clarity-theme", "status-line", "tools-view"]);
 	expect(events.get("before_agent_start")).toHaveLength(1);
-	expect(events.get("session_start")).toHaveLength(2);
+	expect(events.get("session_start")).toHaveLength(3);
 	expect(events.get("session_switch")).toHaveLength(2);
+	expect(events.get("session_shutdown")).toHaveLength(2);
 	for (const event of [
 		"input",
 		"session_branch",
@@ -95,7 +106,6 @@ test("the entrypoint installs every output-clarity capability", () => {
 		"auto_compaction_start",
 		"auto_compaction_end",
 		"agent_end",
-		"session_shutdown",
 	]) {
 		expect(events.get(event)).toHaveLength(1);
 	}
@@ -104,6 +114,9 @@ test("the entrypoint installs every output-clarity capability", () => {
 	component.updateContent({ content: [{ type: "text", text: "**[FINAL] 结束总结**" }] });
 	component.markTranscriptBlockFinalized();
 	const rendered = component.render(20);
-	expect(rendered[0]).toBe(`+${"-".repeat(18)}+`);
-	expect(rendered.at(-1)).toBe(`+${"-".repeat(18)}+`);
+	expect(rendered).toEqual([
+		`<customMessageBg>${" ".repeat(20)}</customMessageBg>`,
+		`<customMessageBg> content:18${" ".repeat(9)}</customMessageBg>`,
+		`<customMessageBg>${" ".repeat(20)}</customMessageBg>`,
+	]);
 });

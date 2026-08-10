@@ -3,18 +3,21 @@ import { installStatusLifecycle } from "./status-lifecycle";
 
 type Handler = (event: Record<string, unknown>, ctx: TestContext) => unknown;
 
+type WidgetFactory = () => { render(width: number): readonly string[] };
+type WidgetContent = string[] | WidgetFactory | undefined;
+
 type TestContext = {
 	hasUI: boolean;
 	ui: {
 		setWorkingMessage(message?: string): void;
-		setWidget(key: string, lines: string[] | undefined, options?: { placement: string }): void;
+		setWidget(key: string, lines: WidgetContent, options?: { placement: string }): void;
 		theme: { fg(color: string, text: string): string };
 	};
 };
 
 type WidgetUpdate = {
 	key: string;
-	lines: string[] | undefined;
+	lines: WidgetContent;
 	options?: { placement: string };
 };
 
@@ -22,7 +25,15 @@ function assistant(stopReason: "stop" | "length" | "toolUse" | "error" | "aborte
 	return { role: "assistant", stopReason };
 }
 
-function createHarness(initialTime = 0) {
+
+function renderWidget(content: WidgetContent, width = 120): readonly string[] {
+	const rows = typeof content === "function" ? content().render(width) : (content ?? []);
+	return rows.map(row => row.trimEnd());
+}
+function createHarness(
+	initialTime = 0,
+	options: { acceptsWidgetFactories?: boolean } = {},
+) {
 	let time = initialTime;
 	const handlers = new Map<string, Handler>();
 	const widgets: WidgetUpdate[] = [];
@@ -31,7 +42,10 @@ function createHarness(initialTime = 0) {
 		hasUI: true,
 		ui: {
 			setWorkingMessage: message => workingMessages.push(message),
-			setWidget: (key, lines, options) => widgets.push({ key, lines, options }),
+			setWidget: (key, lines, widgetOptions) => {
+				if (typeof lines === "function" && options.acceptsWidgetFactories === false) return;
+				widgets.push({ key, lines, options: widgetOptions });
+			},
 			theme: { fg: (color, text) => `<${color}>${text}</${color}>` },
 		},
 	};
@@ -49,10 +63,28 @@ function createHarness(initialTime = 0) {
 			if (!handler) throw new Error(`${event} handler was not registered`);
 			return handler({ type: event, ...payload }, ctx);
 		},
-		status: () => widgets.at(-1)?.lines?.[0],
+		statusRows: () => renderWidget(widgets.at(-1)?.lines),
+		status: () => renderWidget(widgets.at(-1)?.lines)[0],
 		working: () => workingMessages.at(-1),
 	};
 }
+
+test("status widgets leave breathing room above the editor status line", () => {
+	const harness = createHarness();
+	harness.emit("session_start");
+
+	expect(harness.statusRows()).toHaveLength(2);
+	expect(harness.statusRows().at(-1)).toBe("");
+});
+
+test("status widgets retain an RPC string fallback when factories are unsupported", () => {
+	const harness = createHarness(0, { acceptsWidgetFactories: false });
+	harness.emit("session_start");
+
+	expect(harness.status()).toBe(
+		"<muted>[READY]</muted> [MODEL] 大模型输出 | [PROCESS] 执行过程 | [FINAL] 结束总结",
+	);
+});
 
 test("parallel tools remain in PROCESS until every active tool settles", () => {
 	const harness = createHarness();
@@ -88,7 +120,9 @@ test("tool failures stay non-terminal and remain visible in completion stats", (
 	harness.emit("message_end", { message: assistant() });
 	harness.emit("agent_end", { messages: [assistant()] });
 
-	expect(harness.status()).toContain("<success>[DONE]</success> 本轮完成 | 1.5s | 1 次工具调用，1 次失败");
+	expect(harness.status()).toContain(
+		"<success>[DONE]</success> 本轮完成 | 1.5s | 1 次工具调用，1 次失败 | [FINAL] 原始回复已深色高亮",
+	);
 	expect(harness.working()).toBeUndefined();
 });
 

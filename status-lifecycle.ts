@@ -191,7 +191,7 @@ export function installStatusLifecycle(
 			showStatus(ctx, "STOP", `${reason} | ${summary}`, "warning");
 			return;
 		}
-		showStatus(ctx, "DONE", `本轮完成 | ${summary} | [FINAL] 原始回复已高亮`, "success");
+		showStatus(ctx, "DONE", `本轮完成 | ${summary} | [FINAL] 原始回复已深色高亮`, "success");
 	});
 
 	pi.on("session_shutdown", (_event, ctx) => {

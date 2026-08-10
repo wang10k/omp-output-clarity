@@ -18,12 +18,17 @@ The visible terminal phase derived from session, model, and tool events for the 
 It resets on session navigation and settles only after terminal agent completion.
 _Avoid_: Status widget, event status
 
+**Status line selection**:
+The persisted OMP-native set and placement of segments rendered in the editor status line.
+The plugin edits it through `/status-line` and projects changes into the live status line.
+_Avoid_: Status lifecycle, status widget
+
 **Response label**:
 The single standalone `[MODEL]` or `[FINAL]` heading that classifies one model response as progress or completion.
 _Avoid_: Status label, message prefix
 
 **Final highlight**:
-The terminal frame applied to a finalized assistant message containing a standalone `[FINAL]` Response label outside code.
+The themed deep background and surrounding spacing applied to a finalized assistant message containing a standalone `[FINAL]` Response label outside code.
 _Avoid_: Final status, summary copy
 
 **Theme installation**:

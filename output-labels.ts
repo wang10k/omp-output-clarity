@@ -1,6 +1,7 @@
 import type { AssistantMessageComponent, ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 
 const FINAL_HEADING_LINE = /^ {0,3}\*\*\[FINAL\] 结束总结\*\*[ \t\r]*$/;
+// Keep the legacy symbol key so upgrades never stack adapters over the old highlighter.
 const FINAL_HIGHLIGHT_PATCH = Symbol.for("output-clarity.final-highlight");
 const OUTPUT_LABEL_RULES_MARKER = "OUTPUT_CLARITY_TERMINAL_LABELS_V1";
 const OUTPUT_LABEL_RULES = `${OUTPUT_LABEL_RULES_MARKER}
@@ -11,7 +12,7 @@ const OUTPUT_LABEL_RULES = `${OUTPUT_LABEL_RULES_MARKER}
 - Use \`**[FINAL] 结束总结**\` only for the final response after all work and verification are complete.
 - NEVER include both labels in the same response.
 - Keep the final response concise and separate results, verification, and unresolved risks when those sections apply.
-- The terminal highlights the original completed final response in place; do not repeat the same summary elsewhere.`;
+- The terminal highlights the original completed final response with a themed background and spacing; do not repeat the same summary elsewhere.`;
 
 const CODE_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
@@ -23,11 +24,11 @@ type FinalHighlightState = {
 	getTheme: () => HighlightTheme;
 };
 type FinalHighlightPatch = {
-	version: 2;
+	version: 4;
 	state: FinalHighlightState;
 };
 type HighlightablePrototype = AssistantMessageComponent & {
-	[FINAL_HIGHLIGHT_PATCH]?: true | FinalHighlightPatch;
+	[FINAL_HIGHLIGHT_PATCH]?: true | FinalHighlightPatch | { version: number };
 };
 
 function containsFinalHeading(text: string): boolean {
@@ -65,19 +66,19 @@ function installFinalHighlight(pi: ExtensionAPI): void {
 	const { AssistantMessageComponent } = pi.pi;
 	const prototype = AssistantMessageComponent.prototype as HighlightablePrototype;
 	const installed = prototype[FINAL_HIGHLIGHT_PATCH];
-	if (installed && installed !== true && installed.version === 2) {
+	if (installed && installed !== true && installed.version === 4 && "state" in installed) {
 		installed.state.getTheme = () => pi.pi.theme;
 		return;
 	}
-	// A pre-v2 patch cannot be safely unwrapped in place. Restarting OMP, as required after upgrades, installs v2 cleanly.
-	if (installed === true) return;
+	// Older adapters cannot be safely unwrapped in place. OMP restarts install this version cleanly.
+	if (installed) return;
 
 	const state: FinalHighlightState = {
 		finalMessages: new WeakSet(),
 		latestMessages: new WeakMap(),
 		getTheme: () => pi.pi.theme,
 	};
-	prototype[FINAL_HIGHLIGHT_PATCH] = { version: 2, state };
+	prototype[FINAL_HIGHLIGHT_PATCH] = { version: 4, state };
 	const originalUpdateContent = prototype.updateContent;
 	const originalMarkFinalized = prototype.markTranscriptBlockFinalized;
 	const originalRender = prototype.render;
@@ -94,25 +95,18 @@ function installFinalHighlight(pi: ExtensionAPI): void {
 		else state.finalMessages.delete(this);
 	};
 	prototype.render = function renderHighlightedFinal(width: number): readonly string[] {
-		if (!state.finalMessages.has(this) || width < 4) return originalRender.call(this, width);
+		if (!state.finalMessages.has(this) || width < 3) return originalRender.call(this, width);
 		const innerWidth = width - 2;
 		const lines = originalRender.call(this, innerWidth);
+		if (lines.length === 0) return lines;
 		const theme = state.getTheme();
-		const border = theme.boxRound;
-		const top = theme.fg("success", `${border.topLeft}${border.horizontal.repeat(innerWidth)}${border.topRight}`);
-		const bottom = theme.fg(
-			"success",
-			`${border.bottomLeft}${border.horizontal.repeat(innerWidth)}${border.bottomRight}`,
-		);
-		const body = lines.map(line => {
+		const highlighted = lines.map(line => {
 			const clipped = Bun.wrapAnsi(line, innerWidth, { hard: true, wordWrap: false }).split("\n", 1)[0] ?? "";
-			const filled = theme.bg(
-				"customMessageBg",
-				clipped + " ".repeat(Math.max(0, innerWidth - Bun.stringWidth(clipped, { countAnsiEscapeCodes: false }))),
-			);
-			return `${theme.fg("success", border.vertical)}${filled}${theme.fg("success", border.vertical)}`;
+			const inset = ` ${clipped}${" ".repeat(Math.max(0, innerWidth - Bun.stringWidth(clipped, { countAnsiEscapeCodes: false })))} `;
+			return theme.bg("customMessageBg", inset);
 		});
-		return [top, ...body, bottom];
+		const blank = theme.bg("customMessageBg", " ".repeat(width));
+		return [blank, ...highlighted, blank];
 	};
 }
 
