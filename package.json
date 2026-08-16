@@ -1,6 +1,6 @@
 {
   "name": "omp-output-clarity",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Make OMP model output, tool progress, and final summaries visually distinct.",
   "type": "module",
   "main": "./index.ts",
