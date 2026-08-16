@@ -42,11 +42,12 @@ class ReadToolGroupComponent {
 function createHarness(options: {
 	hasUI?: boolean;
 	selected?: string;
-	select?: () => Promise<string | undefined>;
+	select?: (title: string, options: Array<{ label: string; description: string }>) => Promise<string | undefined>;
 	onAppend?: () => void;
 	onExpanded?: () => void;
 	appendError?: Error;
 	initialEntries?: BranchEntry[];
+	language?: "en" | "zh";
 } = {}) {
 	const entries: BranchEntry[] = [...(options.initialEntries ?? [])];
 	const expanded: boolean[] = [];
@@ -58,9 +59,9 @@ function createHarness(options: {
 		hasUI: options.hasUI ?? true,
 		sessionManager: { getBranch: () => entries },
 		ui: {
-			select: async () => {
+			select: async (title, items) => {
 				selectCalls += 1;
-				return options.select ? options.select() : options.selected;
+				return options.select ? options.select(title, items) : options.selected;
 			},
 			setToolsExpanded: value => {
 				options.onExpanded?.();
@@ -89,7 +90,7 @@ function createHarness(options: {
 		const rows = typeof content === "function" ? content().render(120) : (content ?? []);
 		return rows.map(row => row.trim());
 	};
-	installToolDisplay(pi as never);
+	installToolDisplay(pi as never, () => options.language ?? "en");
 
 	return {
 		entries,
@@ -139,7 +140,7 @@ test("/tools-view persists a new mode before projecting it", async () => {
 	expect(harness.expanded).toEqual([true]);
 	expect(harness.widgets.at(-1)?.key).toBe("output-clarity-status");
 	expect(harness.widgetRows()).toEqual([
-		"[TOOLS] 工具详情已展开，按 Ctrl+O 可随时折叠",
+		"[TOOLS] Tool details expanded; press Ctrl+O to collapse",
 		"",
 	]);
 });
@@ -153,7 +154,7 @@ test("/tools-view reapplies the active mode without another branch entry", async
 	expect(harness.expanded).toEqual([false]);
 	expect(harness.widgets.at(-1)?.key).toBe("output-clarity-status");
 	expect(harness.widgetRows()).toEqual([
-		"[TOOLS] 工具详情已折叠，按 Ctrl+O 可临时展开",
+		"[TOOLS] Tool details collapsed; press Ctrl+O to expand temporarily",
 		"",
 	]);
 });
@@ -179,6 +180,23 @@ test("/tools-view uses the UI selector when no mode is provided", async () => {
 		{ type: "custom", customType: "output-clarity-tool-mode", data: { mode: "hidden" } },
 	]);
 	expect(harness.expanded).toEqual([false]);
+});
+
+test("/tools-view renders its Chinese selector and status", async () => {
+	let selectorTitle: string | undefined;
+	let selectorDescriptions: string[] = [];
+	const harness = createHarness({
+		language: "zh",
+		select: async (title, items) => {
+			selectorTitle = title;
+			selectorDescriptions = items.map(item => item.description);
+			return "expanded";
+		},
+	});
+	await harness.runCommand("");
+	expect(selectorTitle).toBe("工具执行卡片");
+	expect(selectorDescriptions.every(description => /[\p{Script=Han}]/u.test(description))).toBeTrue();
+	expect(harness.widgetRows()).toEqual(["[TOOLS] 工具详情已展开，按 Ctrl+O 可随时折叠", ""]);
 });
 
 test("hidden mode persists and suppresses both render adapters without a UI", async () => {

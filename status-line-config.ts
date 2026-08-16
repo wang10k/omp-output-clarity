@@ -7,10 +7,12 @@ import {
 	type StatusLineSegmentId,
 	type StatusLineSettings,
 } from "@oh-my-pi/pi-coding-agent";
+import type { Language } from "./language";
 import { matchesKey } from "@oh-my-pi/pi-tui";
 
 const COMMAND_NAME = "status-line";
-const DONE = "保存并关闭";
+const DONE = "Save and close";
+const DONE_ZH = "保存并关闭";
 const STATUS_LINE_REFRESH_PATCH = Symbol.for("output-clarity.status-line-refresh");
 
 const DEFAULT_LEFT_PLACEMENT: readonly StatusLineSegmentId[] = [
@@ -43,6 +45,32 @@ const DEFAULT_RIGHT_PLACEMENT: readonly StatusLineSegmentId[] = [
 ];
 
 const SEGMENT_COPY: Record<StatusLineSegmentId, { label: string; description: string }> = {
+	pi: { label: "OMP identity", description: "OMP identity or focused subagent." },
+	model: { label: "Model", description: "Current model and thinking level." },
+	mode: { label: "Mode", description: "Plan, goal, loop, Vibe, and other modes." },
+	path: { label: "Working directory", description: "Current project path." },
+	git: { label: "Git", description: "Branch and workspace change counts." },
+	pr: { label: "Pull Request", description: "Pull Request associated with the current branch." },
+	subagents: { label: "Subagents", description: "Number of active subagents." },
+	token_in: { label: "Input tokens", description: "Input token count for this session." },
+	token_out: { label: "Output tokens", description: "Output token count for this session." },
+	token_total: { label: "Total tokens", description: "Total token count for this session." },
+	token_rate: { label: "Generation speed", description: "Tokens generated per second." },
+	cost: { label: "Cost", description: "Estimated cost for this session." },
+	context_pct: { label: "Context percent", description: "Context window usage percentage." },
+	context_total: { label: "Context usage", description: "Used and total context tokens." },
+	time_spent: { label: "Elapsed time", description: "Actual model runtime." },
+	time: { label: "Current time", description: "Local clock." },
+	session: { label: "Session ID", description: "Current session identifier." },
+	hostname: { label: "Hostname", description: "Current device hostname." },
+	cache_read: { label: "Cache read", description: "Input tokens read from cache." },
+	cache_write: { label: "Cache write", description: "Tokens written to cache." },
+	cache_hit: { label: "Cache hit rate", description: "Input token cache hit rate." },
+	session_name: { label: "Session name", description: "Current session name." },
+	usage: { label: "Usage", description: "Subscription usage and reset time." },
+	collab: { label: "Collaboration", description: "Collaboration role and participant count." },
+};
+const SEGMENT_COPY_ZH: Record<StatusLineSegmentId, { label: string; description: string }> = {
 	pi: { label: "OMP 标识", description: "OMP 标识或当前聚焦的子代理。" },
 	model: { label: "模型", description: "当前模型及思考等级。" },
 	mode: { label: "运行模式", description: "计划、目标、循环、Vibe 等运行状态。" },
@@ -125,10 +153,10 @@ export function statusLinePlacement(active: StatusLineSnapshot): StatusLineSnaps
 	return { left, right };
 }
 
-export function statusLineOptions(enabled: ReadonlySet<StatusLineSegmentId>): ExtensionUISelectItem[] {
+export function statusLineOptions(enabled: ReadonlySet<StatusLineSegmentId>, language: Language = "en"): ExtensionUISelectItem[] {
 	return ALL_SEGMENT_IDS.map(id => ({
-		label: SEGMENT_COPY[id].label,
-		description: `${enabled.has(id) ? "显示" : "隐藏"} - ${SEGMENT_COPY[id].description} ID: ${id}`,
+		label: language === "zh" ? SEGMENT_COPY_ZH[id].label : SEGMENT_COPY[id].label,
+		description: `${enabled.has(id) ? (language === "zh" ? "显示" : "Shown") : (language === "zh" ? "隐藏" : "Hidden")} - ${language === "zh" ? SEGMENT_COPY_ZH[id].description : SEGMENT_COPY[id].description} ID: ${id}`,
 	}));
 }
 
@@ -149,31 +177,33 @@ function sameSelection(left: ReadonlySet<StatusLineSegmentId>, right: ReadonlySe
 async function selectSegments(
 	enabled: Set<StatusLineSegmentId>,
 	ctx: Parameters<Parameters<ExtensionAPI["registerCommand"]>[1]["handler"]>[1],
+	language: Language,
 ): Promise<boolean> {
 	let cursorIndex = 0;
 	const unsubscribe = ctx.ui.onTerminalInput(data => {
 		if (matchesKey(data, "space")) return { data: "\r" };
 	});
-
+	const zh = language === "zh";
+	const copy = zh ? SEGMENT_COPY_ZH : SEGMENT_COPY;
+	const done = zh ? DONE_ZH : DONE;
 	try {
 		while (true) {
 			const options = [
-				...statusLineOptions(enabled),
-				{ label: DONE, description: "保存到 OMP 原生状态栏配置。" },
+				...statusLineOptions(enabled, language),
+				{ label: done, description: zh ? "保存到 OMP 原生状态栏配置。" : "Save to OMP's native status-line configuration." },
 			];
-			const checkedIndices = ALL_SEGMENT_IDS
-				.map((id, index) => (enabled.has(id) ? index : -1))
-				.filter(index => index >= 0);
-			const choice = await ctx.ui.select(`状态栏显示项 (${enabled.size}/${ALL_SEGMENT_IDS.length})`, options, {
+			const checkedIndices = ALL_SEGMENT_IDS.map((id, index) => enabled.has(id) ? index : -1).filter(index => index >= 0);
+			const title = zh ? `状态栏显示项 (${enabled.size}/${ALL_SEGMENT_IDS.length})` : `Status-line segments (${enabled.size}/${ALL_SEGMENT_IDS.length})`;
+			const choice = await ctx.ui.select(title, options, {
 				initialIndex: cursorIndex,
 				selectionMarker: "checkbox",
 				checkedIndices,
 				markableCount: ALL_SEGMENT_IDS.length,
-				helpText: "up/down 导航  enter/space 切换  选择保存并关闭  Esc 取消",
+				helpText: zh ? "up/down 导航  enter/space 切换  选择保存并关闭  Esc 取消" : "up/down navigate  enter/space toggle  select Save and close  Esc cancel",
 			});
 			if (!choice) return false;
-			if (choice === DONE) return true;
-			const index = ALL_SEGMENT_IDS.findIndex(segment => SEGMENT_COPY[segment].label === choice);
+			if (choice === done) return true;
+			const index = ALL_SEGMENT_IDS.findIndex(segment => copy[segment].label === choice);
 			if (index < 0) throw new Error("/status-line selector returned an unsupported segment");
 			cursorIndex = index;
 			const id = ALL_SEGMENT_IDS[index]!;
@@ -238,10 +268,11 @@ function installRefreshAdapter(pi: ExtensionAPI): RefreshState {
 export function installStatusLineConfig(
 	pi: ExtensionAPI,
 	store: SettingsStore = pi.pi.settings,
+	getLanguage: () => Language = () => "en",
 ): void {
 	const refresh = installRefreshAdapter(pi);
 	pi.registerCommand(COMMAND_NAME, {
-		description: "配置底部状态栏显示项",
+		description: "Configure visible status-line segments / 配置状态栏显示项",
 		handler: async (_args, ctx) => {
 			if (!ctx.hasUI) throw new Error("/status-line requires an interactive UI");
 
@@ -249,13 +280,13 @@ export function installStatusLineConfig(
 			const placement = statusLinePlacement(active);
 			const original = new Set<StatusLineSegmentId>([...active.left, ...active.right]);
 			const enabled = new Set(original);
-			if (!(await selectSegments(enabled, ctx)) || sameSelection(enabled, original)) return;
+			if (!(await selectSegments(enabled, ctx, getLanguage())) || sameSelection(enabled, original)) return;
 
 			persistSelection(store, placement, enabled);
 			await store.flush();
 			const next = currentNativeSettings(store);
 			for (const instance of refresh.instances) instance.updateSettings(next);
-			ctx.ui.notify("状态栏显示项已保存", "info");
+			ctx.ui.notify(getLanguage() === "zh" ? "状态栏显示项已保存" : "Status-line segments saved", "info");
 		},
 	});
 }

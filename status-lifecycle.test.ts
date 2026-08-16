@@ -32,7 +32,7 @@ function renderWidget(content: WidgetContent, width = 120): readonly string[] {
 }
 function createHarness(
 	initialTime = 0,
-	options: { acceptsWidgetFactories?: boolean } = {},
+	options: { acceptsWidgetFactories?: boolean; language?: "en" | "zh" } = {},
 ) {
 	let time = initialTime;
 	const handlers = new Map<string, Handler>();
@@ -52,7 +52,7 @@ function createHarness(
 	const pi = {
 		on: (event: string, handler: Handler) => handlers.set(event, handler),
 	};
-	installStatusLifecycle(pi as never, () => time);
+	installStatusLifecycle(pi as never, () => time, () => options.language ?? "zh");
 
 	return {
 		widgets,
@@ -84,6 +84,50 @@ test("status widgets retain an RPC string fallback when factories are unsupporte
 	expect(harness.status()).toBe(
 		"<muted>[READY]</muted> [MODEL] 大模型输出 | [PROCESS] 执行过程 | [FINAL] 结束总结",
 	);
+});
+
+test("status widgets default to English", () => {
+	const harness = createHarness(0, { language: "en" });
+	harness.emit("session_start");
+	expect(harness.status()).toBe(
+		" <muted>[READY]</muted> [MODEL] Model output | [PROCESS] Process | [FINAL] Final Summary",
+	);
+});
+
+test("English covers retry, compaction, continuation, and terminal states", () => {
+	const retry = createHarness(0, { language: "en" });
+	retry.emit("agent_start");
+	retry.emit("auto_retry_start", { attempt: 2, maxAttempts: 4, delayMs: 1500 });
+	expect(retry.status()).toContain("Model request failed; retry 2/4 in 1.5s");
+	expect(retry.working()).toBe("[PROCESS] Waiting to retry");
+	retry.emit("agent_end", { messages: [], willContinue: true });
+	expect(retry.status()).toContain("Continuing automatically; current content is not the final summary");
+	retry.emit("auto_retry_end", { success: true, attempt: 2 });
+	expect(retry.status()).toContain("Retry recovered; model continuing");
+
+	const compaction = createHarness(0, { language: "en" });
+	compaction.emit("auto_compaction_start", { action: "context-full", reason: "overflow" });
+	expect(compaction.status()).toContain("Compacting context | context-full");
+	compaction.emit("auto_compaction_end", { aborted: false, willRetry: true, skipped: false });
+	expect(compaction.status()).toContain("Context compacted; continuing automatically");
+
+	const completed = createHarness(0, { language: "en" });
+	completed.emit("agent_start");
+	completed.emit("message_end", { message: assistant() });
+	completed.emit("agent_end", { messages: [assistant()] });
+	expect(completed.status()).toContain("Turn complete | 0.0s | 0 tool calls | [FINAL] Original response highlighted");
+
+	const stopped = createHarness(0, { language: "en" });
+	stopped.emit("agent_start");
+	stopped.emit("message_end", { message: assistant("length") });
+	stopped.emit("agent_end", { messages: [assistant("length")] });
+	expect(stopped.status()).toContain("Turn stopped at the output length limit");
+
+	const failed = createHarness(0, { language: "en" });
+	failed.emit("agent_start");
+	failed.emit("message_end", { message: assistant("error") });
+	failed.emit("agent_end", { messages: [assistant("error")] });
+	expect(failed.status()).toContain("Turn ended with an error");
 });
 
 test("parallel tools remain in PROCESS until every active tool settles", () => {

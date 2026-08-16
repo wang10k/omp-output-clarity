@@ -46,21 +46,22 @@ function createStore() {
 	};
 }
 
-function createHarness(store = createStore()) {
-	let command: { handler(args: string, ctx: TestContext): Promise<void> } | undefined;
+function createHarness(store = createStore(), language: "en" | "zh" = "en") {
+	let command: { description?: string; handler(args: string, ctx: TestContext): Promise<void> } | undefined;
 	const pi = {
 		pi: { StatusLineComponent },
 		registerCommand: (name: string, options: typeof command) => {
 			if (name === "status-line") command = options;
 		},
 	};
-	installStatusLineConfig(pi as never, store as never);
+	installStatusLineConfig(pi as never, store as never, () => language);
 	return {
 		store,
 		run: async (ctx: TestContext) => {
 			if (!command) throw new Error("status-line command was not registered");
 			await command.handler("", ctx);
 		},
+		description: () => command?.description,
 	};
 }
 
@@ -80,6 +81,13 @@ test("the selector exposes every native OMP status-line segment", () => {
 	const options = statusLineOptions(enabled) as Array<{ label: string; description?: string }>;
 
 	expect(options).toHaveLength(ALL_SEGMENT_IDS.length);
+	expect(options.find(option => option.label === "Model")?.description).toStartWith("Shown -");
+	expect(options.find(option => option.label === "Working directory")?.description).toStartWith("Hidden -");
+});
+
+test("the selector exposes Chinese translations", () => {
+	const enabled = new Set<StatusLineSegmentId>(["model"]);
+	const options = statusLineOptions(enabled, "zh") as Array<{ label: string; description?: string }>;
 	expect(options.find(option => option.label === "模型")?.description).toStartWith("显示 -");
 	expect(options.find(option => option.label === "工作目录")?.description).toStartWith("隐藏 -");
 });
@@ -99,7 +107,7 @@ test("/status-line persists native custom settings and refreshes the live compon
 	const harness = createHarness();
 	const statusLine = new StatusLineComponent();
 	statusLine.getTopBorder(120);
-	const choices = ["模型", "生成速度", "保存并关闭"];
+	const choices = ["Model", "Generation speed", "Save and close"];
 	const notifications: string[] = [];
 	const configurations: Array<Record<string, unknown>> = [];
 	await harness.run({
@@ -124,7 +132,7 @@ test("/status-line persists native custom settings and refreshes the live compon
 	]);
 	expect(harness.store.flushes).toBe(1);
 	expect(statusLine.settings).toHaveLength(1);
-	expect(notifications).toEqual(["状态栏显示项已保存"]);
+	expect(notifications).toEqual(["Status-line segments saved"]);
 	expect(configurations[0]).toMatchObject({
 		selectionMarker: "checkbox",
 		markableCount: ALL_SEGMENT_IDS.length,
@@ -135,6 +143,28 @@ test("/status-line persists native custom settings and refreshes the live compon
 		ALL_SEGMENT_IDS.indexOf("token_rate"),
 	]);
 	expect(configurations.at(-1)?.signal).toBeUndefined();
+});
+
+test("/status-line completes the Chinese selection and save flow", async () => {
+	const harness = createHarness(createStore(), "zh");
+	const choices = ["模型", "保存并关闭"];
+	const titles: string[] = [];
+	const notifications: string[] = [];
+	await harness.run({
+		hasUI: true,
+		ui: {
+			select: async (title, _options, _config) => {
+				titles.push(title);
+				return choices.shift();
+			},
+			onTerminalInput: () => () => {},
+			notify: message => notifications.push(message),
+		},
+	});
+	expect(harness.store.values["statusLine.leftSegments"]).toEqual(["path", "git"]);
+	expect(notifications).toEqual(["状态栏显示项已保存"]);
+	expect(titles[0]).toStartWith("状态栏显示项");
+	expect(harness.description()).toContain("配置状态栏显示项");
 });
 
 test("Space toggles the current row without resetting the cursor", async () => {
@@ -148,10 +178,10 @@ test("Space toggles the current row without resetting the cursor", async () => {
 				const dialog = config as { initialIndex?: number };
 				if (call++ === 0) {
 					expect(inputHandler?.(" ")).toEqual({ data: "\r" });
-					return "模型";
+					return "Model";
 				}
 				expect(dialog.initialIndex).toBe(ALL_SEGMENT_IDS.indexOf("model"));
-				return "保存并关闭";
+				return "Save and close";
 			},
 			onTerminalInput: handler => {
 				inputHandler = handler;

@@ -164,9 +164,23 @@ test("label rules use an exact marker and are injected once", () => {
 	expect(injected).toContain("OUTPUT_CLARITY_TERMINAL_LABELS_V1");
 	expect(injected).toContain("MUST begin with exactly one label");
 	expect(injected).toContain("NEVER include both labels in the same response");
+	expect(injected).toContain("**[MODEL] Progress**");
+	expect(injected).toContain("**[FINAL] Final Summary**");
 
 	const duplicate = harness.inject(collision?.systemPrompt ?? []);
 	expect(duplicate).toBeUndefined();
+});
+
+test("Chinese label rules can be selected", () => {
+	let beforeAgentStart: BeforeAgentStartHandler | undefined;
+	const pi = {
+		pi: { AssistantMessageComponent, theme: theme() },
+		on: (_event: string, handler: BeforeAgentStartHandler) => { beforeAgentStart = handler; },
+	};
+	installOutputLabels(pi as never, () => "zh");
+	const result = beforeAgentStart?.({ systemPrompt: [] });
+	expect(result?.systemPrompt.at(-1)).toContain("**[MODEL] 进展**");
+	expect(result?.systemPrompt.at(-1)).toContain("**[FINAL] 结束总结**");
 });
 
 test("a marker mention embedded in prose does not suppress rule injection", () => {

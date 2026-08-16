@@ -1,18 +1,24 @@
 import type { AssistantMessageComponent, ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { Language } from "./language";
 
-const FINAL_HEADING_LINE = /^ {0,3}\*\*\[FINAL\] 结束总结\*\*[ \t\r]*$/;
+const FINAL_HEADING_LINE = /^ {0,3}\*\*\[FINAL\] (?:Final Summary|结束总结)\*\*[ \t\r]*$/;
 // Keep the legacy symbol key so upgrades never stack adapters over the old highlighter.
 const FINAL_HIGHLIGHT_PATCH = Symbol.for("output-clarity.final-highlight");
 const OUTPUT_LABEL_RULES_MARKER = "OUTPUT_CLARITY_TERMINAL_LABELS_V1";
-const OUTPUT_LABEL_RULES = `${OUTPUT_LABEL_RULES_MARKER}
+
+function outputLabelRules(language: Language): string {
+	const progress = language === "zh" ? "进展" : "Progress";
+	const final = language === "zh" ? "结束总结" : "Final Summary";
+	return `${OUTPUT_LABEL_RULES_MARKER}
 # Terminal Output Labels
 
 - Every user-visible response MUST begin with exactly one label on its own line.
-- Use \`**[MODEL] 进展**\` for progress updates while work remains.
-- Use \`**[FINAL] 结束总结**\` only for the final response after all work and verification are complete.
+- Use \`**[MODEL] ${progress}**\` for progress updates while work remains.
+- Use \`**[FINAL] ${final}**\` only for the final response after all work and verification are complete.
 - NEVER include both labels in the same response.
 - Keep the final response concise and separate results, verification, and unresolved risks when those sections apply.
 - The terminal highlights the original completed final response with a themed background and spacing; do not repeat the same summary elsewhere.`;
+}
 
 const CODE_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
@@ -124,10 +130,10 @@ function hasRulesMarker(block: string): boolean {
 	return false;
 }
 
-export function installOutputLabels(pi: ExtensionAPI): void {
+export function installOutputLabels(pi: ExtensionAPI, getLanguage: () => Language = () => "en"): void {
 	installFinalHighlight(pi);
 	pi.on("before_agent_start", event => {
 		if (event.systemPrompt.some(hasRulesMarker)) return;
-		return { systemPrompt: [...event.systemPrompt, OUTPUT_LABEL_RULES] };
+		return { systemPrompt: [...event.systemPrompt, outputLabelRules(getLanguage())] };
 	});
 }

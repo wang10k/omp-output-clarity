@@ -37,6 +37,8 @@ The plugin works with the active OMP theme and changes global status-line settin
 /tools-view expanded
 /status-line
 /output-clarity-theme
+/output-clarity-language en
+/output-clarity-language zh
 ```
 
 `/tools-view hidden` removes tool parameter and output cards from the terminal transcript.
@@ -44,8 +46,13 @@ Tool execution, model context, errors, and session data are unchanged.
 Use `/tools-view collapsed` or `/tools-view expanded` to show all current and historical cards again.
 Explicit commands accept only `hidden`, `collapsed`, or `expanded`; invalid values fail without changing the saved mode.
 
+The plugin interface defaults to English.
+Run `/output-clarity-language zh` to switch the current session branch to Chinese, or `/output-clarity-language en` to switch back.
+Running `/output-clarity-language` without an argument opens a language selector.
+The choice is stored with the session branch and restored when you return to it.
+
 `/status-line` opens a searchable checkbox selector for every native OMP status-line segment.
-Use Enter or Space to toggle a segment without moving the cursor, then select `保存并关闭` to persist the selection as OMP's native `custom` status-line preset and update the current terminal immediately.
+Use Enter or Space to toggle a segment without moving the cursor, then select `Save and close` to persist the selection as OMP's native `custom` status-line preset and update the current terminal immediately.
 Esc cancels without changing the saved configuration.
 
 `/output-clarity-theme` checks the bundled JSON and atomically replaces the optional high-contrast theme file.

@@ -87,15 +87,15 @@ test("the entrypoint installs every output-clarity capability", () => {
 	outputClarity(pi as never);
 
 	expect(labels).toEqual(["Output Clarity"]);
-	expect([...commands.keys()].sort()).toEqual(["output-clarity-theme", "status-line", "tools-view"]);
+	expect([...commands.keys()].sort()).toEqual(["output-clarity-language", "output-clarity-theme", "status-line", "tools-view"]);
 	expect(events.get("before_agent_start")).toHaveLength(1);
-	expect(events.get("session_start")).toHaveLength(3);
-	expect(events.get("session_switch")).toHaveLength(2);
+	expect(events.get("session_start")).toHaveLength(4);
+	expect(events.get("session_switch")).toHaveLength(3);
+	expect(events.get("session_branch")).toHaveLength(2);
+	expect(events.get("session_tree")).toHaveLength(2);
 	expect(events.get("session_shutdown")).toHaveLength(2);
 	for (const event of [
 		"input",
-		"session_branch",
-		"session_tree",
 		"agent_start",
 		"message_start",
 		"message_end",
