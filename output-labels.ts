@@ -24,7 +24,7 @@ type FinalHighlightState = {
 	getTheme: () => HighlightTheme;
 };
 type FinalHighlightPatch = {
-	version: 4;
+	version: 5;
 	state: FinalHighlightState;
 };
 type HighlightablePrototype = AssistantMessageComponent & {
@@ -66,7 +66,7 @@ function installFinalHighlight(pi: ExtensionAPI): void {
 	const { AssistantMessageComponent } = pi.pi;
 	const prototype = AssistantMessageComponent.prototype as HighlightablePrototype;
 	const installed = prototype[FINAL_HIGHLIGHT_PATCH];
-	if (installed && installed !== true && installed.version === 4 && "state" in installed) {
+	if (installed && installed !== true && installed.version === 5 && "state" in installed) {
 		installed.state.getTheme = () => pi.pi.theme;
 		return;
 	}
@@ -78,9 +78,10 @@ function installFinalHighlight(pi: ExtensionAPI): void {
 		latestMessages: new WeakMap(),
 		getTheme: () => pi.pi.theme,
 	};
-	prototype[FINAL_HIGHLIGHT_PATCH] = { version: 4, state };
+	prototype[FINAL_HIGHLIGHT_PATCH] = { version: 5, state };
 	const originalUpdateContent = prototype.updateContent;
 	const originalMarkFinalized = prototype.markTranscriptBlockFinalized;
+	const originalSettledRows = prototype.getTranscriptBlockSettledRows;
 	const originalRender = prototype.render;
 
 	prototype.updateContent = function updateHighlightedContent(message, options): void {
@@ -93,6 +94,12 @@ function installFinalHighlight(pi: ExtensionAPI): void {
 		originalMarkFinalized.call(this);
 		if (isFinalMessage(state.latestMessages.get(this))) state.finalMessages.add(this);
 		else state.finalMessages.delete(this);
+	};
+	prototype.getTranscriptBlockSettledRows = function getHighlightedSettledRows(): number {
+		// Once the leading final label arrives, every row must remain repaintable because
+		// finalization changes the whole block's width and background styling.
+		if (isFinalMessage(state.latestMessages.get(this))) return 0;
+		return originalSettledRows.call(this);
 	};
 	prototype.render = function renderHighlightedFinal(width: number): readonly string[] {
 		if (!state.finalMessages.has(this) || width < 3) return originalRender.call(this, width);

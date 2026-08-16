@@ -40,6 +40,10 @@ class AssistantMessageComponent {
 		this.#finalized = true;
 	}
 
+	getTranscriptBlockSettledRows(): number {
+		return 7;
+	}
+
 	render(width: number): readonly string[] {
 		return [`content:${width}`];
 	}
@@ -94,6 +98,20 @@ test("a final heading after progress content adds a deep background only after f
 
 	component.markTranscriptBlockFinalized();
 	expectHighlighted(component.render(20));
+});
+
+test("a streaming final message keeps every row live until highlighting is applied", () => {
+	createHarness();
+	const component = new AssistantMessageComponent();
+	component.updateContent(
+		{ content: [{ type: "text", text: "**[FINAL] 结束总结**\n\n正在生成较长总结。" }] },
+		{ transient: true },
+	);
+
+	expect(component.getTranscriptBlockSettledRows()).toBe(0);
+	component.markTranscriptBlockFinalized();
+	expectHighlighted(component.render(20));
+	expect(component.getTranscriptBlockSettledRows()).toBe(0);
 });
 
 test("historical finalized messages receive the deep background during construction", () => {
